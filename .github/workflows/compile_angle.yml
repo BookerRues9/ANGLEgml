@@ -3,14 +3,13 @@
 # Uso: en un repositorio NUEVO de GitHub que solo tenga este archivo, guardarlo como
 #      .github/workflows/compilar_angle.yml   -> pestana Actions -> compilar-angle -> Run workflow
 # Al terminar, bajar "angle-jniLibs" y copiar sus carpetas dentro de app/src/main/jniLibs/
-#
 name: compilar-angle
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Rama o commit de ANGLE"
+        description: "Rama o commit de ANGLE (main, o una vieja como chromium/6545)"
         default: "main"
 
 permissions:
@@ -44,6 +43,12 @@ jobs:
     steps:
       - name: Liberar disco
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
+      # Los scripts de las versiones viejas no funcionan con el Python del sistema
+      - uses: actions/setup-python@v5
+        if: inputs.version != 'main'
+        with:
+          python-version: "3.11"
 
       - name: Bajar ANGLE
         env:
