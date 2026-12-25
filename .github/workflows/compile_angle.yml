@@ -2,15 +2,16 @@
 #
 # Uso: en un repositorio NUEVO de GitHub que solo tenga este archivo, guardarlo como
 #      .github/workflows/compilar_angle.yml   -> pestana Actions -> compilar-angle -> Run workflow
-# Al terminar, bajar "angle-jniLibs" y copiar sus carpetas dentro de app/src/main/jniLibs/
+# Al terminar, bajar "angle-jniLibs-(version)" y copiar sus carpetas dentro de app/src/main/jniLibs/
+#
 name: compilar-angle
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Rama o commit de ANGLE (main, o una vieja como chromium/6545)"
-        default: "main"
+        description: "Rama o commit de ANGLE. Las nuevas (main) van lentas en las Mali"
+        default: "chromium/6545"
 
 permissions:
   contents: read
@@ -83,7 +84,7 @@ jobs:
           path: sale
 
   juntar:
-    needs: compilar
+    needs: [version, compilar]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -91,7 +92,14 @@ jobs:
           pattern: parte-*
           path: jniLibs
           merge-multiple: true
+      # La version va en el nombre del zip, para no confundirlos
+      - id: n
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          echo "nombre=$(echo "$VERSION-${COMMIT:0:12}" | tr -c 'A-Za-z0-9.\n' '-')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: angle-jniLibs
+          name: angle-jniLibs-${{ steps.n.outputs.nombre }}
           path: jniLibs
