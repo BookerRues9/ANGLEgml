@@ -1,0 +1,92 @@
+# Compila ANGLE (OpenGL ES sobre Vulkan) desde el codigo oficial de Google, para los tres tipos de telefono.
+#
+# Uso: en un repositorio NUEVO de GitHub que solo tenga este archivo, guardarlo como
+#      .github/workflows/compilar_angle.yml   -> pestana Actions -> compilar-angle -> Run workflow
+# Al terminar, bajar "angle-jniLibs" y copiar sus carpetas dentro de app/src/main/jniLibs/
+#
+name: compilar-angle
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Rama o commit de ANGLE"
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  # Un solo commit para los tres, aunque main cambie mientras compila
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.c.outputs.commit }}
+    steps:
+      - id: c
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          c=$(git ls-remote https://chromium.googlesource.com/angle/angle "refs/heads/$VERSION" | cut -f1)
+          echo "commit=${c:-$VERSION}" >> "$GITHUB_OUTPUT"
+
+  compilar:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a,   cpu: arm64 }
+          - { abi: armeabi-v7a, cpu: arm }
+          - { abi: x86_64,      cpu: x64 }
+    steps:
+      - name: Liberar disco
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
+      - name: Bajar ANGLE
+        env:
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
+          echo "$PWD/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$PWD/depot_tools:$PATH"
+          git clone https://chromium.googlesource.com/angle/angle
+          cd angle
+          git checkout "$COMMIT"
+          python3 scripts/bootstrap.py
+          gclient sync -j8
+
+      - name: Compilar
+        working-directory: angle
+        run: |
+          gn gen out/r --args='target_os="android" target_cpu="${{ matrix.cpu }}" is_debug=false is_component_build=false symbol_level=0 angle_enable_gl=false angle_enable_vulkan=true'
+          autoninja -C out/r libEGL libGLESv2
+
+      - name: Preparar
+        run: |
+          mkdir -p "sale/${{ matrix.abi }}"
+          cp angle/out/r/libEGL_angle.so angle/out/r/libGLESv2_angle.so "sale/${{ matrix.abi }}/"
+          cp angle/LICENSE sale/LICENSE_ANGLE.txt
+          ls -la "sale/${{ matrix.abi }}"
+          readelf -d "sale/${{ matrix.abi }}/libGLESv2_angle.so" | grep NEEDED
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parte-${{ matrix.abi }}
+          path: sale
+
+  juntar:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parte-*
+          path: jniLibs
+          merge-multiple: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: angle-jniLibs
+          path: jniLibs
